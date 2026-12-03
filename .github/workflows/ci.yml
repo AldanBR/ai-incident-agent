@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff, shellcheck, terraform, configs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: ruff
+        run: |
+          pip install ruff
+          ruff check .
+          ruff format --check .
+
+      - name: shellcheck
+        run: shellcheck -x chaos/*.sh scripts/*.sh demo-app/loadgen.sh
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform fmt / validate
+        run: |
+          terraform -chdir=infra/terraform fmt -check -recursive
+          terraform -chdir=infra/terraform init -backend=false -input=false
+          terraform -chdir=infra/terraform validate
+
+      - name: docker compose config
+        run: docker compose config --quiet
+
+      - name: promtool / amtool
+        run: |
+          docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/observability/alertmanager:/etc/alertmanager:ro" \
+            --entrypoint amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
+
+  test:
+    name: Unit tests (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [agent, mcp-server]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.package }}/pyproject.toml
+
+      - name: Install
+        run: pip install -e "./${{ matrix.package }}[dev]"
+
+      - name: pytest
+        working-directory: ${{ matrix.package }}
+        # The LLM is mocked and MCP runs in-process: no network, no credentials.
+        run: pytest --cov --cov-report=term-missing
+
+  e2e:
+    name: End-to-end demo (scripted LLM)
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: make demo (break nginx -> High5xxRate -> diagnosis)
+        env:
+          SCENARIO: nginx
+          TIMEOUT: "480"
+        run: make demo
+
+      - name: Dump logs on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=200 agent mcp-server prometheus alertmanager promtail nginx
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

@@ -1,0 +1,191 @@
+# Local demo stack: observability + demo app + MCP server + incident agent.
+# Every published port binds to 127.0.0.1 only; nothing here is meant to face the internet.
+name: ai-incident-agent
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # --------------------------------------------------------------------------
+  # Demo application: Nginx -> PHP-FPM, plus a tiny traffic generator
+  # --------------------------------------------------------------------------
+  nginx:
+    build: ./demo-app/nginx
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - nginx-logs:/var/log/nginx-demo
+    depends_on:
+      - php-fpm
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/stub_status"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+
+  php-fpm:
+    build: ./demo-app/php
+    volumes:
+      - php-logs:/var/log/php
+      - demo-data:/var/www/data
+    logging: *default-logging
+
+  loadgen:
+    image: curlimages/curl:8.15.0
+    entrypoint: ["/bin/sh", "/loadgen.sh"]
+    volumes:
+      - ./demo-app/loadgen.sh:/loadgen.sh:ro
+    depends_on:
+      - nginx
+    logging: *default-logging
+
+  # --------------------------------------------------------------------------
+  # Exporters
+  # --------------------------------------------------------------------------
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command: ["--nginx.scrape-uri=http://nginx:8081/stub_status"]
+    depends_on:
+      - nginx
+    logging: *default-logging
+
+  phpfpm-exporter:
+    image: hipages/php-fpm_exporter:2.2.0
+    environment:
+      # Dedicated status listener (pm.status_listen) so the exporter keeps
+      # working even when every worker of the main pool is busy.
+      PHP_FPM_SCRAPE_URI: "tcp://php-fpm:9001/status"
+    depends_on:
+      - php-fpm
+    logging: *default-logging
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - "--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|etc)($$|/)"
+    volumes:
+      # Same size-capped tmpfs volume the app writes to: fill_disk.sh can only
+      # ever fill this 200 MiB RAM disk, never your real disk.
+      - demo-data:/demo-data:ro
+    logging: *default-logging
+
+  # --------------------------------------------------------------------------
+  # Observability
+  # --------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=2d"
+      - "--web.enable-lifecycle"
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    logging: *default-logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./observability/alertmanager:/etc/alertmanager:ro
+    logging: *default-logging
+
+  loki:
+    image: grafana/loki:3.5.3
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    logging: *default-logging
+
+  promtail:
+    image: grafana/promtail:3.5.3
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./observability/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - nginx-logs:/var/log/nginx-demo:ro
+      - php-logs:/var/log/php:ro
+      - promtail-positions:/positions
+    depends_on:
+      - loki
+    logging: *default-logging
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/demo-app.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    logging: *default-logging
+
+  # --------------------------------------------------------------------------
+  # AI incident response
+  # --------------------------------------------------------------------------
+  mcp-server:
+    build: ./mcp-server
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+    ports:
+      # Exposed on localhost so you can poke it with the MCP Inspector.
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - prometheus
+      - loki
+    logging: *default-logging
+
+  agent:
+    build: ./agent
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ALERTMANAGER_URL: http://alertmanager:9093
+      MCP_SERVER_URL: http://mcp-server:8000/mcp
+    ports:
+      - "127.0.0.1:8088:8080"
+    extra_hosts:
+      # Lets the agent reach an Ollama running on your host machine.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - mcp-server
+      - alertmanager
+    logging: *default-logging
+
+volumes:
+  nginx-logs:
+  php-logs:
+  prometheus-data:
+  loki-data:
+  grafana-data:
+  promtail-positions:
+  demo-data:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=200m,uid=82,gid=82"

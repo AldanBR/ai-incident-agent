@@ -1,0 +1,68 @@
+groups:
+  - name: demo-app
+    rules:
+      - record: demo:http_requests:rate1m
+        expr: sum by (status) (rate(promtail_custom_nginx_requests_total[1m]))
+
+      - record: demo:http_latency_seconds:p95_2m
+        expr: histogram_quantile(0.95, sum by (le) (rate(promtail_custom_nginx_request_duration_seconds_bucket[2m])))
+
+      - alert: NginxDown
+        expr: nginx_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "Nginx is not answering the exporter"
+          description: "nginx-prometheus-exporter cannot read stub_status from {{ $labels.instance }}."
+          runbook: "restart_nginx"
+
+      - alert: High5xxRate
+        expr: |
+          sum(rate(promtail_custom_nginx_requests_total{status=~"5.."}[2m]))
+            / sum(rate(promtail_custom_nginx_requests_total[2m])) > 0.10
+        for: 1m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "More than 10% of requests are failing with 5xx"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 2 minutes."
+          runbook: "reload_nginx_last_good_config"
+
+      - alert: HighLatencyP95
+        expr: demo:http_latency_seconds:p95_2m > 1
+        for: 1m
+        labels:
+          severity: warning
+          service: demo-app
+        annotations:
+          summary: "p95 latency above 1s"
+          description: "p95 latency is {{ $value | humanizeDuration }}."
+
+      - alert: PhpFpmSaturated
+        expr: |
+          (phpfpm_active_processes / phpfpm_total_processes >= 0.9)
+            or (phpfpm_listen_queue > 0)
+        for: 1m
+        labels:
+          severity: critical
+          service: demo-app
+        annotations:
+          summary: "PHP-FPM pool {{ $labels.pool }} is saturated"
+          description: "All PHP-FPM workers are busy or requests are queuing on the listen socket."
+          runbook: "restart_phpfpm"
+
+      - alert: DiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/demo-data"}
+            / node_filesystem_size_bytes{mountpoint="/demo-data"} < 0.10
+        for: 30s
+        labels:
+          severity: warning
+          service: demo-app
+        annotations:
+          summary: "Data volume {{ $labels.mountpoint }} has less than 10% free"
+          description: "Only {{ $value | humanizePercentage }} free on {{ $labels.mountpoint }}."
+          runbook: "cleanup_tmp_files"

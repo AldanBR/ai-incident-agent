@@ -1,0 +1,24 @@
+# Locally the agent receives Alertmanager's webhook directly.
+# In AWS (roadmap phase 2) this becomes Alertmanager -> SNS -> SQS -> Lambda.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: incident-agent
+  group_by: ["alertname", "service"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 2h
+
+receivers:
+  - name: incident-agent
+    webhook_configs:
+      - url: http://agent:8080/alerts
+        send_resolved: true
+        max_alerts: 10
+
+inhibit_rules:
+  # If Nginx is down, 5xx/latency alerts are symptoms, not separate incidents.
+  - source_matchers: ['alertname="NginxDown"']
+    target_matchers: ['alertname=~"High5xxRate|HighLatencyP95"']
+    equal: ["service"]
