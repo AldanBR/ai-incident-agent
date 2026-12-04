@@ -9,7 +9,7 @@
 - [x] Pluggable LLM: Bedrock, Anthropic API, Ollama, scripted
 - [x] Chaos scripts + `make demo`
 - [x] CI: ruff, shellcheck, terraform fmt/validate, promtool/amtool, unit tests
-- [ ] CI: end-to-end `make demo` job green on GitHub Actions
+- [x] CI: end-to-end `make demo` job green on GitHub Actions
 
 ## Phase 2 — AWS with Terraform and Ansible
 - [ ] EC2 for the observability stack (private subnet, SSM Session Manager, no SSH)
