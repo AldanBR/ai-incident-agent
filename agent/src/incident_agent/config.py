@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-PROVIDERS = ("scripted", "anthropic", "bedrock", "ollama")
+PROVIDERS = ("scripted", "anthropic", "bedrock", "ollama", "openai")
 
 
 def _int(name: str, default: int, minimum: int = 1) -> int:
@@ -47,6 +47,10 @@ class Settings:
     ollama_model: str = "qwen2.5:7b-instruct"
     # Ollama's default context (4096) silently truncates long investigations.
     ollama_num_ctx: int = 8192
+    # Any OpenAI-compatible endpoint (NVIDIA NIM, GitHub Models, OpenRouter, vLLM, LiteLLM).
+    openai_base_url: str = "https://integrate.api.nvidia.com/v1"
+    openai_model: str = ""
+    openai_api_key: str = field(default="", repr=False)
     max_tokens: int = 4096
     http_port: int = 8080
 
@@ -55,6 +59,8 @@ class Settings:
         provider = os.getenv("LLM_PROVIDER", cls.llm_provider).strip().lower()
         if provider not in PROVIDERS:
             raise ValueError(f"LLM_PROVIDER must be one of {PROVIDERS}, got {provider!r}")
+        if provider == "openai" and not os.getenv("OPENAI_MODEL"):
+            raise ValueError("LLM_PROVIDER=openai needs OPENAI_MODEL (and usually OPENAI_API_KEY, OPENAI_BASE_URL)")
         return cls(
             llm_provider=provider,
             max_steps=_int("MAX_STEPS", cls.max_steps),
@@ -71,6 +77,9 @@ class Settings:
             ollama_host=os.getenv("OLLAMA_HOST", cls.ollama_host).rstrip("/"),
             ollama_model=os.getenv("OLLAMA_MODEL", cls.ollama_model),
             ollama_num_ctx=_int("OLLAMA_NUM_CTX", cls.ollama_num_ctx),
+            openai_base_url=os.getenv("OPENAI_BASE_URL", cls.openai_base_url).rstrip("/"),
+            openai_model=os.getenv("OPENAI_MODEL", cls.openai_model),
+            openai_api_key=os.getenv("OPENAI_API_KEY", ""),
             max_tokens=_int("LLM_MAX_TOKENS", cls.max_tokens),
             http_port=_int("HTTP_PORT", cls.http_port),
         )

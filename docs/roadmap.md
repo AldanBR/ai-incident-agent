@@ -16,6 +16,7 @@
 - [x] Evals: replay recorded incidents against any provider, objective checks, CI gate on the scripted baseline
 - [x] `incident-agent-eval record` turns a live incident into a case
 - [x] Token usage per investigation (metrics and eval reports)
+- [x] OpenAI-compatible provider (NVIDIA NIM, GitHub Models, OpenRouter, vLLM); first real-model scores in the README
 
 ## Phase 2 — AWS with Terraform and Ansible
 - [ ] EC2 for the observability stack (private subnet, SSM Session Manager, no SSH)
@@ -33,6 +34,7 @@
 - [ ] Revalidate (fail closed) immediately before executing
 - [ ] Discord bot: reply in the alert's thread, Approve/Reject buttons, audit log
 - [ ] Deterministic runbooks for known signatures (no model in the loop)
+- [ ] Code-level guardrail: no runbook when no symptom tool returned data (evals show models still suggest one)
 
 ## Phase 4 — Agent quality
 - [ ] Tracing of every investigation (OpenTelemetry → Tempo, or Langfuse)
