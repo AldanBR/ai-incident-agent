@@ -44,6 +44,11 @@ def build_discord_payload(result: InvestigationResult) -> dict[str, Any]:
                     {"name": "Recommended actions", "value": _clip(actions)},
                     {"name": "Runbook", "value": _clip(runbook), "inline": True},
                     {"name": "Investigation", "value": f"{result.steps} turns · {result.provider}", "inline": True},
+                    *(
+                        [{"name": "Guardrails applied", "value": _clip(", ".join(result.guardrails))}]
+                        if result.guardrails
+                        else []
+                    ),
                 ],
                 "footer": {"text": f"fingerprint {result.fingerprint}"},
             }
@@ -66,6 +71,7 @@ def format_console(result: InvestigationResult) -> str:
         "Recommended actions:",
         *(f"  {i}. {a}" for i, a in enumerate(d.recommended_actions, 1)),
         f"Suggested runbook: {d.suggested_runbook.value if d.suggested_runbook else 'none'} (not executed)",
+        *([f"Guardrails applied: {', '.join(result.guardrails)}"] if result.guardrails else []),
         "=" * 72,
     ]
     return "\n".join(lines)

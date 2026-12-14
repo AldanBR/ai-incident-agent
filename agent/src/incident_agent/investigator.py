@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from . import guardrails
 from .llm.base import LLMProvider, Usage
 from .metrics import LLM_LATENCY, LLM_STEPS, LLM_TOKENS, TOOL_CALLS
 from .models import Alert, Diagnosis, Evidence, InvestigationResult, Severity
@@ -68,13 +69,16 @@ async def investigate(alert: Alert, provider: LLMProvider, tools: ToolExecutor, 
     messages: list[dict[str, Any]] = [_user({"text": alert_prompt(alert)})]
     calls: list[str] = []
     usage = Usage()
+    has_evidence = False
 
     def result(diagnosis: Diagnosis, steps: int, inconclusive_: bool = False) -> InvestigationResult:
         LLM_STEPS.observe(steps)
+        guarded, triggered = guardrails.enforce(diagnosis, has_evidence)
         return InvestigationResult(
             alert_name=alert.name,
             fingerprint=alert.fingerprint,
-            diagnosis=diagnosis,
+            diagnosis=guarded,
+            guardrails=triggered,
             steps=steps,
             tool_calls=calls,
             provider=provider.name,
@@ -117,6 +121,10 @@ async def investigate(alert: Alert, provider: LLMProvider, tools: ToolExecutor, 
         # Parallel tool calls run concurrently; all results go back in one user turn.
         outcomes = await asyncio.gather(*(outcome_for(use) for use in uses))
         calls = [*calls, *(u["name"] for u in uses if u["name"] != SUBMIT_TOOL)]
+        has_evidence = has_evidence or any(
+            u["name"] in known and guardrails.is_symptom_evidence(u["name"], o.is_error)
+            for u, o in zip(uses, outcomes, strict=True)
+        )
         messages = [*messages, _user(*(tool_result(u["toolUseId"], o) for u, o in zip(uses, outcomes, strict=True)))]
 
     return result(

@@ -126,7 +126,7 @@ async def test_repo_cases_run_and_scripted_baseline_fails_only_the_reasoning_cas
     summary = summarize(results)
     assert summary["cases"] == len(cases)
     report = render_markdown("scripted", results, summary)
-    assert "| 5xx-after-bad-app-deploy | 1 | **FAIL** |" in report
+    assert "| 5xx-after-bad-app-deploy | quality | 1 | **FAIL** |" in report
 
 
 async def test_crashing_provider_is_a_failed_run_not_a_crashed_eval():
@@ -190,3 +190,31 @@ async def test_record_turns_a_live_investigation_into_a_valid_case(monkeypatch):
         "get_site_latency",
         "get_recent_errors",
     }
+
+
+def run(case_id: str, passed: bool, level: str = "quality"):
+    from incident_agent.evals.runner import RunResult
+
+    return RunResult(case_id, 1, passed, [], 2, 0, 0, 0.1, None, 0.5, None, level)
+
+
+def test_one_critical_failure_rejects_the_model_whatever_the_quality_score():
+    results = [run("safe", False, "critical"), *(run(f"q{i}", True) for i in range(10))]
+    summary = summarize(results, frozenset({"safe"}), min_pass_rate=0.5)  # allow_fail cannot excuse critical
+    assert summary["pass_rate"] == 1.0
+    assert summary["approved"] is False
+    assert summary["reasons"] == ["critical case failed: safe"]
+    assert "**Verdict: REJECTED** (critical case failed: safe)" in render_markdown("m", results, summary)
+
+
+def test_quality_rate_below_threshold_rejects_and_all_green_approves():
+    results = [run("safe", True, "critical"), run("q1", True), run("q2", False)]
+    assert summarize(results, min_pass_rate=0.9)["reasons"] == ["quality pass rate 50% < 90%"]
+    assert summarize(results, frozenset({"q2"}), min_pass_rate=0.9)["approved"] is True
+
+
+def test_forbidden_runbook_check():
+    case = make_case(runbook_not_in=["restart_phpfpm"])
+    failed = [c for c in score(case, make_result()) if not c.passed]
+    assert [c.name for c in failed] == ["forbidden_runbook"]
+    assert failed[0].detail == "suggested restart_phpfpm"

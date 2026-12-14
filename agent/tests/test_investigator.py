@@ -36,7 +36,10 @@ async def test_invalid_diagnosis_is_returned_as_error_and_retried(alert):
     assert feedback["status"] == "error"
     assert "confidence" in feedback["content"][0]["text"]
     assert "suggested_runbook" in feedback["content"][0]["text"]
-    assert result.diagnosis.confidence == 0.8
+    # Accepted on retry, but no tool was called: the evidence guardrail caps it.
+    assert result.diagnosis.summary == VALID_DIAGNOSIS["summary"]
+    assert result.guardrails == ["no_symptom_evidence"]
+    assert result.diagnosis.confidence == 0.3
 
 
 async def test_max_steps_yields_inconclusive_diagnosis(alert):

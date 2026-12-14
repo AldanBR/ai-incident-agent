@@ -9,6 +9,11 @@ INVESTIGATIONS = Counter(
     ["outcome"],
 )
 TOOL_CALLS = Counter("incident_agent_tool_calls_total", "Tool calls made by the agent", ["tool", "status"])
+GUARDRAIL_TRIGGERS = Counter(
+    "incident_agent_guardrail_triggers_total",
+    "Diagnoses changed by a code-level guardrail",
+    ["guardrail"],
+)
 LLM_TOKENS = Counter(
     "incident_agent_llm_tokens_total",
     "LLM tokens consumed, by direction (input|output)",

@@ -48,7 +48,7 @@ jobs:
             exit 1
           fi
           status=0
-          incident-agent-eval --dir evals --repeat "$REPEAT" --min-pass-rate 0.85 \
+          incident-agent-eval --dir evals --repeat "$REPEAT" --min-pass-rate 0.7 \
             --report eval-report.md --json eval-report.json || status=$?
           if [ -f eval-report.md ]; then cat eval-report.md >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"

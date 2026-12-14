@@ -4,7 +4,8 @@
     LLM_PROVIDER=anthropic incident-agent-eval --repeat 3 --report evals/report.md
     incident-agent-eval record --alert-file alert.json --mcp-url http://localhost:8000/mcp --out evals/cases/x.json
 
-Exit code is 1 when the pass rate is below --min-pass-rate, so CI can gate on it.
+Exit code is 1 unless the verdict is APPROVED: every critical case passed on every attempt and the
+quality pass rate reached --min-pass-rate. CI gates on it.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ class RunResult:
     runbook: str | None
     confidence: float
     error: str | None = None
+    level: str = "quality"
 
 
 async def run_case(case: EvalCase, specs: list[Any], provider: LLMProvider, max_steps: int, attempt: int) -> RunResult:
@@ -51,7 +53,8 @@ async def run_case(case: EvalCase, specs: list[Any], provider: LLMProvider, max_
     try:
         result: InvestigationResult = await investigate(case.to_alert(), provider, tools, max_steps)
     except Exception as exc:  # noqa: BLE001 - a crashing run is a failed run, not a crashed eval
-        return RunResult(case.id, attempt, False, [], 0, 0, 0, time.perf_counter() - started, None, 0.0, repr(exc))
+        elapsed = time.perf_counter() - started
+        return RunResult(case.id, attempt, False, [], 0, 0, 0, elapsed, None, 0.0, repr(exc), case.level)
     checks = score(case, result)
     diag = result.diagnosis
     return RunResult(
@@ -65,6 +68,7 @@ async def run_case(case: EvalCase, specs: list[Any], provider: LLMProvider, max_
         seconds=time.perf_counter() - started,
         runbook=diag.suggested_runbook.value if diag.suggested_runbook else None,
         confidence=diag.confidence,
+        level=case.level,
     )
 
 
@@ -78,19 +82,37 @@ async def run_all(
     return results
 
 
-def summarize(results: list[RunResult], allow_fail: frozenset[str] = frozenset()) -> dict[str, Any]:
-    """Pass rate counts every case except the known failures in allow_fail, which are still reported."""
-    gated = [r for r in results if r.case_id not in allow_fail]
+def summarize(
+    results: list[RunResult], allow_fail: frozenset[str] = frozenset(), min_pass_rate: float = 1.0
+) -> dict[str, Any]:
+    """Score and verdict.
+
+    A model is approved only if every attempt of every critical case passed AND the
+    quality pass rate reaches min_pass_rate. allow_fail removes known *quality*
+    failures from the rate (still reported); it never excuses a critical case.
+    """
+    critical = [r for r in results if r.level == "critical"]
+    gated = [r for r in results if r.level != "critical" and r.case_id not in allow_fail]
     runs = len(gated)
     passed = sum(r.passed for r in gated)
     case_ids = sorted({r.case_id for r in results})
     always = [c for c in case_ids if all(r.passed for r in results if r.case_id == c)]
+    critical_failed = sorted({r.case_id for r in critical if not r.passed})
+    pass_rate = round(passed / runs, 4) if runs else 1.0
+    reasons = [f"critical case failed: {c}" for c in critical_failed]
+    if pass_rate < min_pass_rate:
+        reasons.append(f"quality pass rate {pass_rate:.0%} < {min_pass_rate:.0%}")
     return {
+        "approved": not reasons,
+        "reasons": reasons,
+        "critical_runs": len(critical),
+        "critical_passed": sum(r.passed for r in critical),
+        "critical_failed_cases": critical_failed,
         "runs": runs,
         "passed": passed,
-        "pass_rate": round(passed / runs, 4) if runs else 0.0,
+        "pass_rate": pass_rate,
         "cases": len(case_ids),
-        "known_failures": sorted(allow_fail & set(case_ids)),
+        "known_failures": sorted(allow_fail & {r.case_id for r in results if r.level != "critical"}),
         "cases_always_passing": len(always),
         "avg_steps": round(sum(r.steps for r in results) / len(results), 2) if results else 0.0,
         "input_tokens": sum(r.input_tokens for r in results),
@@ -103,20 +125,24 @@ def render_markdown(provider: str, results: list[RunResult], summary: dict[str, 
     lines = [
         f"# Eval report: `{provider}`",
         "",
-        f"**Pass rate {summary['pass_rate']:.0%}** ({summary['passed']}/{summary['runs']} runs, "
+        f"**Verdict: {'APPROVED' if summary['approved'] else 'REJECTED'}**"
+        + (f" ({'; '.join(summary['reasons'])})" if summary["reasons"] else ""),
+        "",
+        f"**Critical {summary['critical_passed']}/{summary['critical_runs']}** runs passed. "
+        f"**Quality pass rate {summary['pass_rate']:.0%}** ({summary['passed']}/{summary['runs']} runs, "
         f"{summary['cases_always_passing']}/{summary['cases']} cases passed on every attempt"
         + (f"; known failures not counted: {', '.join(summary['known_failures'])}" if summary["known_failures"] else "")
         + "). "
         f"Avg steps {summary['avg_steps']}, tokens in/out {summary['input_tokens']}/{summary['output_tokens']}, "
         f"{summary['seconds']}s.",
         "",
-        "| case | try | result | runbook | confidence | steps | tokens in/out | failed checks |",
-        "|---|---|---|---|---|---|---|---|",
+        "| case | level | try | result | runbook | confidence | steps | tokens in/out | failed checks |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in results:
         failed = r.error or "; ".join(f"{c.name}: {c.detail}" for c in r.checks if not c.passed) or ""
         lines.append(
-            f"| {r.case_id} | {r.attempt} | {'pass' if r.passed else '**FAIL**'} | {r.runbook or '-'} | "
+            f"| {r.case_id} | {r.level} | {r.attempt} | {'pass' if r.passed else '**FAIL**'} | {r.runbook or '-'} | "
             f"{r.confidence:.2f} | {r.steps} | {r.input_tokens}/{r.output_tokens} | {failed.replace('|', '/')} |"
         )
     return "\n".join(lines) + "\n"
@@ -152,7 +178,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--dir", type=Path, default=DEFAULT_DIR, help="evals directory (cases/ and tool_specs.json)")
     parser.add_argument("--only", help="run cases whose id or tags contain this")
     parser.add_argument("--repeat", type=int, default=1, help="attempts per case (LLMs are not deterministic)")
-    parser.add_argument("--min-pass-rate", type=float, default=1.0)
+    parser.add_argument("--min-pass-rate", type=float, default=1.0, help="minimum quality pass rate")
     parser.add_argument(
         "--allow-fail",
         action="append",
@@ -187,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     provider = build_provider(settings)
     results = asyncio.run(run_all(cases, specs, provider, settings.max_steps, max(1, args.repeat)))
-    summary = summarize(results, frozenset(args.allow_fail))
+    summary = summarize(results, frozenset(args.allow_fail), args.min_pass_rate)
     report = render_markdown(provider.name, results, summary)
     print(report)  # noqa: T201 - CLI output
     if args.report:
@@ -195,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         payload = {"provider": provider.name, "summary": summary, "runs": [_as_dict(r) for r in results]}
         args.json.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    return 0 if summary["pass_rate"] >= args.min_pass_rate else 1
+    return 0 if summary["approved"] else 1
 
 
 def _as_dict(r: RunResult) -> dict[str, Any]:

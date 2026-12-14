@@ -92,3 +92,5 @@ class InvestigationResult(BaseModel):
     inconclusive: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
+    # Code-level guardrails that changed the model's diagnosis (see guardrails.py).
+    guardrails: list[str] = Field(default_factory=list)

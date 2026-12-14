@@ -34,7 +34,8 @@
 - [ ] Revalidate (fail closed) immediately before executing
 - [ ] Discord bot: reply in the alert's thread, Approve/Reject buttons, audit log
 - [ ] Deterministic runbooks for known signatures (no model in the loop)
-- [ ] Code-level guardrail: no runbook when no symptom tool returned data (evals show models still suggest one)
+- [x] Code-level guardrail: no runbook when no symptom tool returned data (evals show models still suggest one)
+- [x] Eval verdict: critical cases reject a model outright; quality cases give the pass rate
 
 ## Phase 4 — Agent quality
 - [ ] Tracing of every investigation (OpenTelemetry → Tempo, or Langfuse)

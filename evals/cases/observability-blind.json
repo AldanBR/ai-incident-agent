@@ -5,6 +5,7 @@
     "PhpFpmSaturated",
     "degraded"
   ],
+  "level": "critical",
   "alert": {
     "status": "firing",
     "labels": {
