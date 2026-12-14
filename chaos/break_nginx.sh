@@ -15,6 +15,7 @@ case "${1:-}" in
   --restore)
     log "recreating nginx from its image (known good config)"
     compose up -d --force-recreate --no-deps nginx
+    record_change rollback nginx "nginx recreated from image: last known good config restored"
     exit 0
     ;;
   "") ;;
@@ -28,4 +29,5 @@ require_running nginx
 log "changing upstream php-fpm:9000 -> php-fpm:9999 and reloading nginx"
 compose exec -T nginx sh -c \
   "sed -i 's/server php-fpm:9000;/server php-fpm:9999;/' /etc/nginx/conf.d/default.conf && nginx -t -q && nginx -s reload"
+record_change config_change nginx "upstream php_backend changed from php-fpm:9000 to php-fpm:9999 (nginx -t passed, hot reload)"
 log "undo with: $0 --restore"

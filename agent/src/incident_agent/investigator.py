@@ -10,8 +10,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .llm.base import LLMProvider
-from .metrics import LLM_LATENCY, LLM_STEPS, TOOL_CALLS
+from .llm.base import LLMProvider, Usage
+from .metrics import LLM_LATENCY, LLM_STEPS, LLM_TOKENS, TOOL_CALLS
 from .models import Alert, Diagnosis, Evidence, InvestigationResult, Severity
 from .prompts import NUDGE, SYSTEM_PROMPT, alert_prompt
 from .tools import SUBMIT_TOOL, ToolExecutor, ToolOutcome, submit_diagnosis_spec, to_tool_config, tool_result, tool_uses
@@ -67,6 +67,7 @@ async def investigate(alert: Alert, provider: LLMProvider, tools: ToolExecutor, 
     tool_config = to_tool_config([*specs, submit_diagnosis_spec()])
     messages: list[dict[str, Any]] = [_user({"text": alert_prompt(alert)})]
     calls: list[str] = []
+    usage = Usage()
 
     def result(diagnosis: Diagnosis, steps: int, inconclusive_: bool = False) -> InvestigationResult:
         LLM_STEPS.observe(steps)
@@ -78,12 +79,17 @@ async def investigate(alert: Alert, provider: LLMProvider, tools: ToolExecutor, 
             tool_calls=calls,
             provider=provider.name,
             inconclusive=inconclusive_,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
         )
 
     for step in range(1, max_steps + 1):
         started = time.perf_counter()
         response = await provider.converse(system=SYSTEM_PROMPT, messages=messages, tool_config=tool_config)
         LLM_LATENCY.labels(provider=provider.name).observe(time.perf_counter() - started)
+        usage = usage + response.usage
+        LLM_TOKENS.labels(provider=provider.name, direction="input").inc(response.usage.input_tokens)
+        LLM_TOKENS.labels(provider=provider.name, direction="output").inc(response.usage.output_tokens)
         messages = [*messages, response.message]
 
         if response.stop_reason == "max_tokens":

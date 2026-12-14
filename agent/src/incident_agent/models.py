@@ -87,3 +87,5 @@ class InvestigationResult(BaseModel):
     tool_calls: list[str]
     provider: str
     inconclusive: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0

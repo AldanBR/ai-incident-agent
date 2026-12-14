@@ -1,0 +1,61 @@
+name: Evals (real LLM)
+
+# Manual only: costs tokens. Add the ANTHROPIC_API_KEY repository secret first
+# (Settings > Secrets and variables > Actions). Nothing runs on push or PR, so
+# forks and contributors never spend your credits.
+on:
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Attempts per case (LLMs are not deterministic)
+        default: "3"
+      model:
+        description: Anthropic model id
+        default: claude-opus-5-5
+      effort:
+        description: Effort level (low|medium|high)
+        default: medium
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/pyproject.toml
+
+      - name: Install
+        run: pip install -e "./agent[anthropic]"
+
+      - name: Run evals
+        env:
+          LLM_PROVIDER: anthropic
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ inputs.model }}
+          ANTHROPIC_EFFORT: ${{ inputs.effort }}
+          REPEAT: ${{ inputs.repeat }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Set the ANTHROPIC_API_KEY repository secret to run real-model evals."
+            exit 1
+          fi
+          status=0
+          incident-agent-eval --dir evals --repeat "$REPEAT" --min-pass-rate 0.85 \
+            --report eval-report.md --json eval-report.json || status=$?
+          if [ -f eval-report.md ]; then cat eval-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: eval-report.*
+          if-no-files-found: ignore

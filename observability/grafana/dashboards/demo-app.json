@@ -302,5 +302,21 @@
         }
       ]
     }
-  ]
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "Changes",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "{job=\"changes\"}",
+        "titleFormat": "change",
+        "textFormat": "{{component}}"
+      }
+    ]
+  }
 }

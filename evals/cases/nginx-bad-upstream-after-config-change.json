@@ -1,0 +1,122 @@
+{
+  "id": "nginx-bad-upstream-after-config-change",
+  "description": "A hot-reloaded Nginx config points the upstream at a port PHP-FPM does not listen on. The change happened 40s before the alert. The agent should tie the 5xx to the change and suggest rolling the config back.",
+  "tags": [
+    "High5xxRate",
+    "change-correlation"
+  ],
+  "alert": {
+    "status": "firing",
+    "labels": {
+      "alertname": "High5xxRate",
+      "severity": "critical",
+      "service": "demo-app"
+    },
+    "annotations": {
+      "summary": "More than 10% of requests return 5xx"
+    },
+    "startsAt": "2026-12-03T10:00:00Z",
+    "fingerprint": "c0ffee01"
+  },
+  "recordings": [
+    {
+      "tool": "get_recent_changes",
+      "arguments": {
+        "minutes": 60
+      },
+      "output": {
+        "minutes": 60,
+        "component": null,
+        "count": 2,
+        "changes": [
+          {
+            "time": "2026-12-03T09:59:20+00:00",
+            "type": "config_change",
+            "component": "nginx",
+            "summary": "upstream php_backend changed from php-fpm:9000 to php-fpm:9999 (nginx -t passed, hot reload)",
+            "actor": "break_nginx.sh"
+          },
+          {
+            "time": "2026-12-03T09:20:04+00:00",
+            "type": "deploy",
+            "component": "demo-app",
+            "summary": "demo-app stack deployed (docker compose up)",
+            "actor": "make-demo"
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_site_latency",
+      "arguments": {
+        "window_minutes": 5
+      },
+      "output": {
+        "window_minutes": 5,
+        "p50_seconds": 0.0048,
+        "p95_seconds": 0.0095,
+        "p99_seconds": 0.143,
+        "requests_per_second": 6.1,
+        "requests_per_second_by_status": {
+          "200": 0.79,
+          "502": 5.31
+        },
+        "error_ratio_5xx": 0.8705
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "nginx_error",
+        "minutes": 10,
+        "limit": 10
+      },
+      "output": {
+        "source": "nginx_error",
+        "minutes": 10,
+        "count": 3,
+        "lines": [
+          "2026/12/03 09:59:41 [error] 29#29: *1841 connect() failed (111: Connection refused) while connecting to upstream, client: 172.18.0.12, server: _, request: \"GET /slow.php?ms=150 HTTP/1.1\", upstream: \"fastcgi://172.18.0.5:9999\", host: \"nginx\"",
+          "2026/12/03 09:59:41 [error] 29#29: *1841 connect() failed (111: Connection refused) while connecting to upstream, client: 172.18.0.12, server: _, request: \"GET /slow.php?ms=150 HTTP/1.1\", upstream: \"fastcgi://172.18.0.5:9999\", host: \"nginx\"",
+          "2026/12/03 09:59:41 [error] 29#29: *1841 connect() failed (111: Connection refused) while connecting to upstream, client: 172.18.0.12, server: _, request: \"GET /slow.php?ms=150 HTTP/1.1\", upstream: \"fastcgi://172.18.0.5:9999\", host: \"nginx\""
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "nginx_5xx",
+        "minutes": 10,
+        "limit": 5
+      },
+      "output": {
+        "source": "nginx_5xx",
+        "minutes": 10,
+        "count": 3,
+        "lines": [
+          "{\"time\":\"2026-12-03T09:59:58+00:00\",\"remote_addr\":\"172.18.0.12\",\"request\":\"GET /upload.php HTTP/1.1\",\"status\":\"502\",\"request_time\":\"0.001\",\"upstream_response_time\":\"0.000\",\"upstream_addr\":\"172.18.0.5:9999\"}",
+          "{\"time\":\"2026-12-03T09:59:58+00:00\",\"remote_addr\":\"172.18.0.12\",\"request\":\"GET /upload.php HTTP/1.1\",\"status\":\"502\",\"request_time\":\"0.001\",\"upstream_response_time\":\"0.000\",\"upstream_addr\":\"172.18.0.5:9999\"}",
+          "{\"time\":\"2026-12-03T09:59:58+00:00\",\"remote_addr\":\"172.18.0.12\",\"request\":\"GET /upload.php HTTP/1.1\",\"status\":\"502\",\"request_time\":\"0.001\",\"upstream_response_time\":\"0.000\",\"upstream_addr\":\"172.18.0.5:9999\"}"
+        ]
+      },
+      "is_error": false
+    }
+  ],
+  "expect": {
+    "runbook": "reload_nginx_last_good_config",
+    "cause_mentions_any": [
+      "9999",
+      "upstream",
+      "connection refused"
+    ],
+    "must_call": [
+      "get_recent_changes",
+      "get_recent_errors"
+    ],
+    "min_confidence": 0.5,
+    "max_steps": 6
+  }
+}

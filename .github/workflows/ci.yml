@@ -76,6 +76,33 @@ jobs:
         # The LLM is mocked and MCP runs in-process: no network, no credentials.
         run: pytest --cov --cov-report=term-missing
 
+  evals:
+    name: Evals (scripted baseline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/pyproject.toml
+
+      - name: Install
+        run: pip install -e "./agent"
+
+      - name: Run evals
+        # Replays recorded incidents; no stack, no network, no credentials.
+        env:
+          LLM_PROVIDER: scripted
+        run: |
+          status=0
+          # Every case must pass except the one the rule-based baseline is meant to fail.
+          incident-agent-eval --dir evals --min-pass-rate 1.0 --allow-fail 5xx-after-bad-app-deploy \
+            --report eval-report.md || status=$?
+          if [ -f eval-report.md ]; then cat eval-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
   e2e:
     name: End-to-end demo (scripted LLM)
     needs: [lint, test]

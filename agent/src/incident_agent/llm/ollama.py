@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from .base import LLMResponse
+from .base import LLMResponse, Usage
 
 
 def to_ollama_tools(tool_config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -91,5 +91,7 @@ class OllamaProvider:
         async with httpx.AsyncClient(base_url=self._host, timeout=self._timeout, transport=self._transport) as client:
             resp = await client.post("/api/chat", json=body)
             resp.raise_for_status()
-        stop, message = from_ollama_message(resp.json().get("message", {}))
-        return LLMResponse(stop_reason=stop, message=message)
+        data = resp.json()
+        stop, message = from_ollama_message(data.get("message", {}))
+        usage = Usage(int(data.get("prompt_eval_count", 0) or 0), int(data.get("eval_count", 0) or 0))
+        return LLMResponse(stop_reason=stop, message=message, usage=usage)

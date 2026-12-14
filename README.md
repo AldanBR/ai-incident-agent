@@ -21,11 +21,13 @@ Example console output (scripted provider):
 ```text
 ========================================================================
 DIAGNOSIS  High5xxRate  [critical]  fingerprint=4c1f0e9b2a7d3c51
-provider=scripted steps=2 tools=get_site_latency,get_recent_errors,get_recent_errors
+provider=scripted steps=2 tools=get_recent_changes,get_site_latency,get_recent_errors,get_recent_errors
 ------------------------------------------------------------------------
-Summary:        High5xxRate: Nginx cannot reach the PHP-FPM upstream (connection refused).
-Probable cause: Nginx cannot reach the PHP-FPM upstream (connection refused): ...
+Summary:        High5xxRate: started after a config_change to nginx at 2026-12-03T09:59:20+00:00.
+Probable cause: Triggered by a recent config_change: upstream php_backend changed from
+                php-fpm:9000 to php-fpm:9999 ... Nginx cannot reach the PHP-FPM upstream ...
 Evidence:
+  - [get_recent_changes] {"changes": [{"type": "config_change", "component": "nginx", ...}]}
   - [get_site_latency] {"p95_seconds": 0.004, "error_ratio_5xx": 0.97, ...}
   - [get_recent_errors] connect() failed (111: Connection refused) while connecting to upstream ...
 Suggested runbook: reload_nginx_last_good_config (not executed)
@@ -60,7 +62,7 @@ flowchart LR
         PIPE -->|revalidate| AM
         PIPE --> LOOP["tool-use loop<br/>MAX_STEPS"]
         LOOP <-->|Converse API| LLM["LLM provider<br/>bedrock | anthropic | ollama | scripted"]
-        LOOP <-->|MCP client| MCP["MCP server (read-only)<br/>get_site_latency<br/>get_phpfpm_saturation<br/>get_recent_errors<br/>query_promql (bounded)"]
+        LOOP <-->|MCP client| MCP["MCP server (read-only)<br/>get_site_latency<br/>get_phpfpm_saturation<br/>get_recent_errors<br/>get_recent_changes<br/>query_promql (bounded)"]
         LOOP --> VAL["Pydantic Diagnosis"]
         VAL --> OUT["Discord webhook<br/>or console"]
     end
@@ -150,6 +152,28 @@ Short ADRs live in [`docs/adr/`](docs/adr/README.md):
 4. [Structured output comes from a `submit_diagnosis` tool validated with Pydantic](docs/adr/0004-structured-output-via-submit-tool.md).
 5. [Deterministic automation comes first, AI handles the ambiguous cases, and remediation is allowlisted](docs/adr/0005-deterministic-first-ai-for-ambiguity.md).
 6. [A local webhook and queue mirror SNS → SQS → Lambda](docs/adr/0006-local-webhook-mirrors-sns-sqs-lambda.md).
+7. [Change context is first-class evidence](docs/adr/0007-change-context-as-first-class-evidence.md): "what changed?" is the first question, and unrelated changes are noise.
+8. [Offline evals replay recorded MCP outputs](docs/adr/0008-offline-evals-by-replaying-mcp.md) against any provider, with objective checks.
+
+## Evals
+
+Every change to the prompt, model or tools is scored against recorded incidents
+in [`evals/`](evals/README.md). Each case is an alert, the MCP tool outputs from that
+incident, and what a good diagnosis must do: the right runbook (or none), a cause that
+names the real trigger, no blame for unrelated changes, the right tools, a sane
+confidence and a step budget.
+
+```bash
+make eval                                        # scripted baseline, offline, free
+LLM_PROVIDER=anthropic EVAL_REPEAT=3 EVAL_ALLOW_FAIL= make eval   # a real model, 3 tries per case
+```
+
+The cases cover change correlation (a bad config push), distractors (an unrelated
+change in the same hour), a prompt injection hidden in a change summary, a blind agent (every backend down: it must not suggest a
+runbook) and a bad app deploy. The scripted baseline fails that last case on purpose:
+it maps High5xxRate to the Nginx upstream, which is exactly the shortcut a model has
+to avoid. CI requires the baseline to pass every other case; real-model runs are a manual workflow because they
+cost tokens. Reports include steps and input/output tokens per case.
 
 ### Guardrails in the MVP
 
@@ -169,6 +193,7 @@ observability/    Prometheus rules, Alertmanager, Loki, Promtail, Grafana provis
 chaos/            Failure injection scripts
 scripts/demo.sh   The `make demo` flow
 infra/            Terraform / Ansible (phase 2 skeletons)
+evals/            Recorded incidents, tool schema snapshot, eval guide
 docs/             ADRs and roadmap
 ```
 
@@ -177,12 +202,13 @@ docs/             ADRs and roadmap
 ```bash
 make dev           # .venv with both packages and dev tools
 make test          # unit tests: LLM and MCP are mocked, no network
+make eval          # replay recorded incidents and score the diagnoses
 make lint          # ruff, shellcheck, terraform fmt, compose config
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint (ruff, shellcheck,
-`terraform fmt`/`validate`, promtool, amtool), the unit tests of both packages, and an
-end-to-end `make demo` on a GitHub runner with the `scripted` provider.
+`terraform fmt`/`validate`, promtool, amtool), the unit tests of both packages, the
+scripted evals, and an end-to-end `make demo` on a GitHub runner with the `scripted` provider.
 
 ## Roadmap
 
@@ -190,7 +216,7 @@ See [`docs/roadmap.md`](docs/roadmap.md). Planned phases:
 
 - **Phase 2, AWS:** Terraform for EC2, SNS → SQS → Lambda with a DLQ, DynamoDB state and idempotency, Secrets Manager and least-privilege IAM. Ansible provisions the hosts and distributes the remediation scripts.
 - **Phase 3, safe remediation:** SSM Run Command with an allowlist, locks, cooldowns and dry-run, plus Discord approval buttons and replies in the alert's thread.
-- **Phase 4, agent quality:** OpenTelemetry/Langfuse tracing, and evals that replay recorded incidents.
+- **Phase 4, agent quality:** OpenTelemetry/Langfuse tracing, LLM-as-judge for evidence quality, and cost/latency budgets per investigation.
 
 ## License
 

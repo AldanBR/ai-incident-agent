@@ -9,6 +9,12 @@ INVESTIGATIONS = Counter(
     ["outcome"],
 )
 TOOL_CALLS = Counter("incident_agent_tool_calls_total", "Tool calls made by the agent", ["tool", "status"])
+LLM_TOKENS = Counter(
+    "incident_agent_llm_tokens_total",
+    "LLM tokens consumed, by direction (input|output)",
+    ["provider", "direction"],
+)
+
 LLM_LATENCY = Histogram(
     "incident_agent_llm_request_duration_seconds",
     "Latency of one LLM turn",

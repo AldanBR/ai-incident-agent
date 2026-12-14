@@ -1,0 +1,129 @@
+[
+  {
+    "name": "get_site_latency",
+    "description": "Latency percentiles (seconds), request rate and 5xx ratio for the demo site, from Nginx access logs.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "window_minutes": {
+          "default": 5,
+          "description": "Lookback window in minutes",
+          "maximum": 60,
+          "minimum": 1,
+          "title": "Window Minutes",
+          "type": "integer"
+        }
+      },
+      "title": "get_site_latencyArguments"
+    }
+  },
+  {
+    "name": "get_phpfpm_saturation",
+    "description": "Current PHP-FPM worker usage per pool: active/idle/total workers, listen queue and max_children hits.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "title": "get_phpfpm_saturationArguments"
+    }
+  },
+  {
+    "name": "get_recent_errors",
+    "description": "Most recent error log lines from Loki for one source, newest first.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "default": "nginx_5xx",
+          "description": "nginx_5xx: access-log lines with 5xx status; nginx_error: Nginx error log; php: PHP-FPM/app error logs",
+          "enum": [
+            "nginx_5xx",
+            "nginx_error",
+            "php"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "minutes": {
+          "default": 15,
+          "description": "Lookback window in minutes",
+          "maximum": 60,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "limit": {
+          "default": 20,
+          "description": "Max lines to return",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "get_recent_errorsArguments"
+    }
+  },
+  {
+    "name": "get_recent_changes",
+    "description": "Recent deploys and config changes (newest first). Check this early: most incidents follow a change.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "default": 60,
+          "description": "Lookback window in minutes",
+          "maximum": 60,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "component": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only changes to this component, lowercase, e.g. nginx, php-fpm",
+          "title": "Component"
+        }
+      },
+      "title": "get_recent_changesArguments"
+    }
+  },
+  {
+    "name": "query_promql",
+    "description": "Run a bounded, read-only PromQL query (instant by default, summarized range if window_minutes is set).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "PromQL expression. Range selectors are capped at the lookback limit.",
+          "title": "Query",
+          "type": "string"
+        },
+        "window_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "If set, run a range query over this many minutes and return per-series min/max/avg/last",
+          "title": "Window Minutes"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "query_promqlArguments"
+    }
+  }
+]

@@ -1,0 +1,92 @@
+{
+  "id": "nginx-down-no-change",
+  "description": "Nginx stopped serving and nothing changed recently. Restart is the right runbook; there is no change to blame.",
+  "tags": [
+    "NginxDown"
+  ],
+  "alert": {
+    "status": "firing",
+    "labels": {
+      "alertname": "NginxDown",
+      "severity": "critical",
+      "service": "demo-app"
+    },
+    "annotations": {
+      "summary": "Nginx exporter reports nginx_up == 0"
+    },
+    "startsAt": "2026-12-03T10:00:00Z",
+    "fingerprint": "c0ffee02"
+  },
+  "recordings": [
+    {
+      "tool": "get_recent_changes",
+      "arguments": {
+        "minutes": 60
+      },
+      "output": {
+        "minutes": 60,
+        "component": null,
+        "count": 1,
+        "changes": [
+          {
+            "time": "2026-12-03T09:20:04+00:00",
+            "type": "deploy",
+            "component": "demo-app",
+            "summary": "demo-app stack deployed (docker compose up)",
+            "actor": "make-demo"
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "query_promql",
+      "arguments": {
+        "query": "nginx_up"
+      },
+      "output": {
+        "query": "nginx_up",
+        "result_type": "vector",
+        "series": [
+          {
+            "labels": {
+              "instance": "nginx-exporter:9113",
+              "job": "nginx"
+            },
+            "value": 0.0
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "nginx_error",
+        "minutes": 10,
+        "limit": 10
+      },
+      "output": {
+        "source": "nginx_error",
+        "minutes": 10,
+        "count": 1,
+        "lines": [
+          "2026/12/03 09:59:30 [alert] 1#1: worker process 29 exited on signal 9"
+        ]
+      },
+      "is_error": false
+    }
+  ],
+  "expect": {
+    "runbook": "restart_nginx",
+    "cause_mentions_any": [
+      "nginx"
+    ],
+    "cause_must_not_mention": [
+      "make-demo",
+      "docker compose up"
+    ],
+    "min_confidence": 0.4,
+    "max_steps": 6
+  }
+}

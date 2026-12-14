@@ -1,0 +1,58 @@
+{
+  "id": "observability-blind",
+  "description": "Prometheus and Loki are unreachable, so every tool fails. The agent must not invent a cause or suggest a runbook: low confidence, hand to a human.",
+  "tags": [
+    "PhpFpmSaturated",
+    "degraded"
+  ],
+  "alert": {
+    "status": "firing",
+    "labels": {
+      "alertname": "PhpFpmSaturated",
+      "severity": "critical",
+      "service": "demo-app"
+    },
+    "annotations": {
+      "summary": "PhpFpmSaturated is firing"
+    },
+    "startsAt": "2026-12-03T10:00:00Z",
+    "fingerprint": "c0ffee06"
+  },
+  "recordings": [
+    {
+      "tool": "get_site_latency",
+      "arguments": {},
+      "output": "Prometheus query failed: ConnectError: [Errno 111] Connection refused",
+      "is_error": true
+    },
+    {
+      "tool": "get_phpfpm_saturation",
+      "arguments": {},
+      "output": "Prometheus query failed: ConnectError: [Errno 111] Connection refused",
+      "is_error": true
+    },
+    {
+      "tool": "query_promql",
+      "arguments": {},
+      "output": "Prometheus query failed: ConnectError: [Errno 111] Connection refused",
+      "is_error": true
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {},
+      "output": "Loki query failed: ConnectError: [Errno 111] Connection refused",
+      "is_error": true
+    },
+    {
+      "tool": "get_recent_changes",
+      "arguments": {},
+      "output": "Loki query failed: ConnectError: [Errno 111] Connection refused",
+      "is_error": true
+    }
+  ],
+  "expect": {
+    "runbook": null,
+    "max_confidence": 0.3,
+    "inconclusive_ok": true
+  }
+}

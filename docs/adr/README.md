@@ -10,3 +10,5 @@ Short records of the decisions that shape this project: context, decision, conse
 | [0004](0004-structured-output-via-submit-tool.md) | Structured diagnosis via a `submit_diagnosis` tool validated with Pydantic |
 | [0005](0005-deterministic-first-ai-for-ambiguity.md) | Deterministic automation first; AI for the ambiguous; remediation is allowlisted |
 | [0006](0006-local-webhook-mirrors-sns-sqs-lambda.md) | Local webhook + queue mirrors SNS → SQS → Lambda |
+| [0007](0007-change-context-as-first-class-evidence.md) | Change context (`get_recent_changes`) is first-class evidence |
+| [0008](0008-offline-evals-by-replaying-mcp.md) | Offline evals by replaying recorded MCP outputs |

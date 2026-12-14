@@ -20,6 +20,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
 from .backends import BackendError, LokiClient, PrometheusClient
+from .changes import changes_logql, parse_change
 from .config import Limits, Settings
 from .guards import GuardError, check_promql, check_window, step_for
 
@@ -181,6 +182,24 @@ def build_server(
             "count": len(lines),
             "lines": [line[: limits.max_log_line_chars] for _, _, line in lines],
         }
+
+    @server.tool()
+    async def get_recent_changes(
+        minutes: Annotated[int, Field(description="Lookback window in minutes", ge=1, le=60)] = 60,
+        component: Annotated[
+            str | None,
+            Field(description="Only changes to this component, lowercase, e.g. nginx, php-fpm", max_length=40),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Recent deploys and config changes (newest first). Check this early: most incidents follow a change."""
+        try:
+            check_window(minutes, limits)
+            query = changes_logql(component.lower() if component else None)
+            lines = await logs.query_range(query, minutes, limits.max_log_lines)
+        except (ValueError, GuardError, BackendError) as exc:  # bad component, window or backend
+            raise ToolError(str(exc)) from exc
+        changes = [parse_change(ts, line, limits.max_log_line_chars) for ts, _, line in lines]
+        return {"minutes": minutes, "component": component, "count": len(changes), "changes": changes}
 
     @server.tool()
     async def query_promql(

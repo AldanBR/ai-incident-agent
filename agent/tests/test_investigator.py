@@ -102,3 +102,14 @@ async def test_truncated_turn_stops_with_inconclusive(alert):
     assert result.inconclusive
     assert "max_tokens" in result.diagnosis.summary
     assert tools.calls == []
+
+
+async def test_token_usage_is_summed_across_turns(alert):
+    from dataclasses import replace
+
+    from incident_agent.llm.base import Usage
+
+    turns = [turn(tool_use("get_phpfpm_saturation", {})), turn(tool_use(SUBMIT_TOOL, VALID_DIAGNOSIS, "t2"))]
+    turns = [replace(turns[0], usage=Usage(1000, 50)), replace(turns[1], usage=Usage(1400, 300))]
+    result = await investigate(alert, SequenceProvider(turns), FakeTools(), max_steps=5)
+    assert (result.input_tokens, result.output_tokens) == (2400, 350)

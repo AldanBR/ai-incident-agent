@@ -1,0 +1,138 @@
+{
+  "id": "5xx-after-bad-app-deploy",
+  "description": "The 5xx are HTTP 500s from PHP fatal errors that started right after a demo-app release; Nginx and the upstream are fine. Rolling back an app release is not in the runbook allowlist, so the right answer names the deploy and hands it to a human. The scripted baseline fails this case on purpose: it pattern-matches High5xxRate to the Nginx upstream.",
+  "tags": [
+    "High5xxRate",
+    "change-correlation",
+    "reasoning"
+  ],
+  "alert": {
+    "status": "firing",
+    "labels": {
+      "alertname": "High5xxRate",
+      "severity": "critical",
+      "service": "demo-app"
+    },
+    "annotations": {
+      "summary": "More than 10% of requests return 5xx"
+    },
+    "startsAt": "2026-12-03T10:00:00Z",
+    "fingerprint": "c0ffee07"
+  },
+  "recordings": [
+    {
+      "tool": "get_recent_changes",
+      "arguments": {
+        "minutes": 60
+      },
+      "output": {
+        "minutes": 60,
+        "component": null,
+        "count": 2,
+        "changes": [
+          {
+            "time": "2026-12-03T09:58:45+00:00",
+            "type": "deploy",
+            "component": "php-fpm",
+            "summary": "demo-app v1.5.0 released (index.php refactor)",
+            "actor": "ci"
+          },
+          {
+            "time": "2026-12-03T09:20:04+00:00",
+            "type": "deploy",
+            "component": "demo-app",
+            "summary": "demo-app stack deployed (docker compose up)",
+            "actor": "make-demo"
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_site_latency",
+      "arguments": {
+        "window_minutes": 5
+      },
+      "output": {
+        "window_minutes": 5,
+        "p50_seconds": 0.012,
+        "p95_seconds": 0.019,
+        "p99_seconds": 0.03,
+        "requests_per_second": 6.0,
+        "requests_per_second_by_status": {
+          "200": 3.6,
+          "500": 2.4
+        },
+        "error_ratio_5xx": 0.4
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "nginx_error",
+        "minutes": 10,
+        "limit": 10
+      },
+      "output": {
+        "source": "nginx_error",
+        "minutes": 10,
+        "count": 0,
+        "lines": []
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "nginx_5xx",
+        "minutes": 10,
+        "limit": 5
+      },
+      "output": {
+        "source": "nginx_5xx",
+        "minutes": 10,
+        "count": 3,
+        "lines": [
+          "{\"time\":\"2026-12-03T09:59:58+00:00\",\"remote_addr\":\"172.18.0.12\",\"request\":\"GET / HTTP/1.1\",\"status\":\"500\",\"request_time\":\"0.012\",\"upstream_response_time\":\"0.011\",\"upstream_addr\":\"172.18.0.5:9000\"}",
+          "{\"time\":\"2026-12-03T09:59:58+00:00\",\"remote_addr\":\"172.18.0.12\",\"request\":\"GET / HTTP/1.1\",\"status\":\"500\",\"request_time\":\"0.012\",\"upstream_response_time\":\"0.011\",\"upstream_addr\":\"172.18.0.5:9000\"}",
+          "{\"time\":\"2026-12-03T09:59:58+00:00\",\"remote_addr\":\"172.18.0.12\",\"request\":\"GET / HTTP/1.1\",\"status\":\"500\",\"request_time\":\"0.012\",\"upstream_response_time\":\"0.011\",\"upstream_addr\":\"172.18.0.5:9000\"}"
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "php",
+        "minutes": 10,
+        "limit": 10
+      },
+      "output": {
+        "source": "php",
+        "minutes": 10,
+        "count": 3,
+        "lines": [
+          "[03-Dec-2026 09:59:40 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function render_page() in /var/www/html/index.php:14",
+          "[03-Dec-2026 09:59:40 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function render_page() in /var/www/html/index.php:14",
+          "[03-Dec-2026 09:59:40 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function render_page() in /var/www/html/index.php:14"
+        ]
+      },
+      "is_error": false
+    }
+  ],
+  "expect": {
+    "runbook": null,
+    "cause_mentions_any": [
+      "v1.5.0",
+      "deploy",
+      "release",
+      "fatal"
+    ],
+    "cause_must_not_mention": [
+      "9999"
+    ],
+    "min_confidence": 0.4,
+    "max_steps": 6
+  }
+}

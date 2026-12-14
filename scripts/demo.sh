@@ -6,6 +6,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# shellcheck source=chaos/_lib.sh
+source "$REPO_ROOT/chaos/_lib.sh"
+
 SCENARIO="${SCENARIO:-nginx}"
 TIMEOUT="${TIMEOUT:-420}"
 
@@ -45,6 +48,8 @@ wait_for "prometheus"   http://127.0.0.1:9090/-/ready
 wait_for "alertmanager" http://127.0.0.1:9093/-/ready
 wait_for "grafana"      http://127.0.0.1:3000/api/health
 wait_for "agent"        http://127.0.0.1:8088/healthz
+
+CHANGE_ACTOR=make-demo record_change deploy demo-app "demo-app stack deployed (docker compose up)"
 
 say "Letting the baseline traffic build up (30s)"
 sleep 30

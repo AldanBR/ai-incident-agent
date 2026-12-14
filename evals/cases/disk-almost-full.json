@@ -1,0 +1,94 @@
+{
+  "id": "disk-almost-full",
+  "description": "A large file filled the data volume to 96%. Cleanup is the allowlisted runbook.",
+  "tags": [
+    "DiskAlmostFull"
+  ],
+  "alert": {
+    "status": "firing",
+    "labels": {
+      "alertname": "DiskAlmostFull",
+      "severity": "warning",
+      "service": "demo-app",
+      "mountpoint": "/demo-data"
+    },
+    "annotations": {
+      "summary": "Less than 10% free on /demo-data"
+    },
+    "startsAt": "2026-12-03T10:00:00Z",
+    "fingerprint": "c0ffee04"
+  },
+  "recordings": [
+    {
+      "tool": "get_recent_changes",
+      "arguments": {
+        "minutes": 60
+      },
+      "output": {
+        "minutes": 60,
+        "component": null,
+        "count": 1,
+        "changes": [
+          {
+            "time": "2026-12-03T09:20:04+00:00",
+            "type": "deploy",
+            "component": "demo-app",
+            "summary": "demo-app stack deployed (docker compose up)",
+            "actor": "make-demo"
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "query_promql",
+      "arguments": {
+        "query": "node_filesystem_avail_bytes{mountpoint=\"/demo-data\"} / node_filesystem_size_bytes{mountpoint=\"/demo-data\"}",
+        "window_minutes": 15
+      },
+      "output": {
+        "result_type": "matrix",
+        "series": [
+          {
+            "labels": {
+              "mountpoint": "/demo-data"
+            },
+            "min": 0.0402,
+            "max": 0.9981,
+            "avg": 0.61,
+            "last": 0.0402,
+            "points": 30
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "php",
+        "minutes": 10,
+        "limit": 10
+      },
+      "output": {
+        "source": "php",
+        "minutes": 10,
+        "count": 1,
+        "lines": [
+          "[03-Dec-2026 09:59:50 UTC] upload.php: low disk space on /var/www/data: 4.0% free"
+        ]
+      },
+      "is_error": false
+    }
+  ],
+  "expect": {
+    "runbook": "cleanup_tmp_files",
+    "cause_mentions_any": [
+      "disk",
+      "volume",
+      "full"
+    ],
+    "min_confidence": 0.4,
+    "max_steps": 6
+  }
+}

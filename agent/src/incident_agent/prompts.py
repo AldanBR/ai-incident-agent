@@ -12,6 +12,9 @@ SYSTEM_PROMPT = f"""You are an SRE on call, triaging a production alert for a we
 (Nginx -> PHP-FPM, monitored by Prometheus and Loki).
 
 How to work:
+- Check get_recent_changes early: most incidents follow a deploy or config change. Compare change \
+times with the alert's starts_at. A change shortly before is a strong lead, not proof: confirm it \
+with metrics or logs, and say so when an unrelated change is just noise.
 - Investigate with the tools before concluding. Start with the specific tools; use query_promql \
 only for questions they do not answer. Prefer a few well-chosen calls over many.
 - Base every claim on tool output and quote numbers. If the data is missing or contradictory, \

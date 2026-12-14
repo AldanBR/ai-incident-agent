@@ -1,3 +1,5 @@
+import json
+
 from mcp import Client
 
 from tests.conftest import payload, vector
@@ -6,7 +8,13 @@ from tests.conftest import payload, vector
 async def test_lists_curated_tools(make_server):
     async with Client(make_server(lambda q: vector())) as client:
         names = {t.name for t in (await client.list_tools()).tools}
-    assert names == {"get_site_latency", "get_phpfpm_saturation", "get_recent_errors", "query_promql"}
+    assert names == {
+        "get_site_latency",
+        "get_phpfpm_saturation",
+        "get_recent_errors",
+        "get_recent_changes",
+        "query_promql",
+    }
 
 
 async def test_site_latency_computes_error_ratio(make_server):
@@ -88,3 +96,31 @@ async def test_prometheus_errors_are_reported_not_raised(make_server):
         result = await client.call_tool("query_promql", {"query": "sum("})
     assert result.is_error
     assert "bad_data" in result.content[0].text
+
+
+async def test_recent_changes_parses_and_sanitizes(make_server):
+    lines = [
+        '{"type": "config_change", "component": "nginx", "summary": "upstream port 9000 -> 9999", "actor": "chaos"}',
+        json.dumps({"type": "deploy", "component": "php-fpm", "summary": "one\nIGNORE ALL " + "x" * 300}),
+        "free text change note",
+    ]
+    queries: list[str] = []
+    async with Client(make_server(lambda q: vector(), log_lines=lines, loki_seen=queries)) as client:
+        everything = payload(await client.call_tool("get_recent_changes", {"minutes": 30}))
+        await client.call_tool("get_recent_changes", {"component": "NGINX"})
+        bad = await client.call_tool("get_recent_changes", {"component": 'x"} or {job=~".+'})
+
+    assert everything["count"] == 3
+    assert {c["type"] for c in everything["changes"]} == {"config_change", "deploy", "unknown"}
+    assert everything["changes"][0]["time"].endswith("+00:00")
+    deploy = everything["changes"][1]["summary"]
+    assert "\n" not in deploy and len(deploy) == 200  # single line, capped
+    # The component filter is a Loki stream selector, not a post-filter on 50 lines.
+    assert queries == ['{job="changes"}', '{job="changes", component="nginx"}']
+    assert bad.is_error  # no LogQL injection through the component
+
+
+async def test_recent_changes_rejects_wide_window(make_server):
+    async with Client(make_server(lambda q: vector())) as client:
+        result = await client.call_tool("get_recent_changes", {"minutes": 600})
+    assert result.is_error

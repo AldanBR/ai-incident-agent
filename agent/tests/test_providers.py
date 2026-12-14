@@ -56,6 +56,7 @@ class FakeAnthropicMessages:
                 SimpleNamespace(type="text", text="Looking at PHP-FPM."),
                 SimpleNamespace(type="tool_use", id="tu_1", name="get_x", input={"a": 2}),
             ],
+            usage=SimpleNamespace(input_tokens=1200, output_tokens=85),
         )
 
 
@@ -74,6 +75,7 @@ async def test_anthropic_provider_request_and_response():
         {"toolUse": {"toolUseId": "tu_1", "name": "get_x", "input": {"a": 2}}},
     ]
     assert len(response.message["_native"]) == 3  # thinking block kept for replay
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (1200, 85)
 
 
 # --- Bedrock -------------------------------------------------------------------
@@ -85,7 +87,11 @@ class FakeBedrock:
 
     def converse(self, **kwargs):
         self.kwargs = kwargs
-        return {"stopReason": "end_turn", "output": {"message": {"role": "assistant", "content": [{"text": "done"}]}}}
+        return {
+            "stopReason": "end_turn",
+            "output": {"message": {"role": "assistant", "content": [{"text": "done"}]}},
+            "usage": {"inputTokens": 300, "outputTokens": 20, "totalTokens": 320},
+        }
 
 
 async def test_bedrock_sends_converse_shapes_without_private_keys():
@@ -98,6 +104,7 @@ async def test_bedrock_sends_converse_shapes_without_private_keys():
     assert fake.kwargs["system"] == [{"text": "sys"}]
     assert all("_native" not in m for m in fake.kwargs["messages"])
     assert response.stop_reason == "end_turn"
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (300, 20)
 
 
 # --- Ollama --------------------------------------------------------------------
@@ -126,7 +133,12 @@ async def test_ollama_provider_posts_chat_request():
     def handler(request):
         seen.update(json.loads(request.content))
         return httpx.Response(
-            200, json={"message": {"content": "", "tool_calls": [{"function": {"name": "get_x", "arguments": {}}}]}}
+            200,
+            json={
+                "message": {"content": "", "tool_calls": [{"function": {"name": "get_x", "arguments": {}}}]},
+                "prompt_eval_count": 50,
+                "eval_count": 7,
+            },
         )
 
     provider = OllamaProvider("http://ollama", "qwen", transport=httpx.MockTransport(handler))
@@ -134,6 +146,7 @@ async def test_ollama_provider_posts_chat_request():
     assert seen["model"] == "qwen" and seen["stream"] is False
     assert seen["tools"][0]["function"]["name"] == "get_x"
     assert response.stop_reason == "tool_use"
+    assert (response.usage.input_tokens, response.usage.output_tokens) == (50, 7)
 
 
 # --- Factory -------------------------------------------------------------------

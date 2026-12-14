@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .base import LLMResponse
+from .base import LLMResponse, Usage
 
 _STOP = {"tool_use": "tool_use", "end_turn": "end_turn", "max_tokens": "max_tokens", "refusal": "refusal"}
 
@@ -92,4 +92,9 @@ class AnthropicProvider:
             "content": from_anthropic_content(response.content),
             "_native": list(response.content),
         }
-        return LLMResponse(stop_reason=_STOP.get(response.stop_reason or "", "other"), message=message)
+        usage = getattr(response, "usage", None)
+        return LLMResponse(
+            stop_reason=_STOP.get(response.stop_reason or "", "other"),
+            message=message,
+            usage=Usage(int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)),
+        )

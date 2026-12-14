@@ -31,8 +31,10 @@ def prom_transport(handler: PromHandler, seen: list[str] | None = None) -> httpx
     return httpx.MockTransport(respond)
 
 
-def loki_transport(lines: list[str]) -> httpx.MockTransport:
+def loki_transport(lines: list[str], seen: list[str] | None = None) -> httpx.MockTransport:
     def respond(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request.url.params.get("query", ""))
         values = [[str(1_700_000_000_000_000_000 + i), line] for i, line in enumerate(lines)]
         return httpx.Response(200, json={"data": {"result": [{"stream": {"job": "nginx"}, "values": values}]}})
 
@@ -41,10 +43,15 @@ def loki_transport(lines: list[str]) -> httpx.MockTransport:
 
 @pytest.fixture
 def make_server():
-    def _make(prom_handler: PromHandler, log_lines: list[str] | None = None, seen: list[str] | None = None):
+    def _make(
+        prom_handler: PromHandler,
+        log_lines: list[str] | None = None,
+        seen: list[str] | None = None,
+        loki_seen: list[str] | None = None,
+    ):
         settings = Settings()
         prom = PrometheusClient("http://prom", 5, transport=prom_transport(prom_handler, seen))
-        loki = LokiClient("http://loki", 5, transport=loki_transport(log_lines or []))
+        loki = LokiClient("http://loki", 5, transport=loki_transport(log_lines or [], loki_seen))
         return build_server(settings, prom, loki)
 
     return _make

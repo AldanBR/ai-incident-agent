@@ -3,6 +3,11 @@ SHELL := /usr/bin/env bash
 COMPOSE := docker compose
 PYTHON ?= python3
 SCENARIO ?= nginx
+EVAL_MIN_PASS_RATE ?= 1.0
+# The scripted baseline fails the case that needs reasoning on purpose (see evals/README.md).
+# For a real model, run with EVAL_ALLOW_FAIL= so every case counts.
+EVAL_ALLOW_FAIL ?= 5xx-after-bad-app-deploy
+EVAL_REPEAT ?= 1
 
 .PHONY: help
 help: ## Show this help
@@ -52,6 +57,14 @@ dev: ## Create .venv with both Python packages and dev tools
 test: ## Run unit tests (LLM and MCP mocked)
 	cd agent && pytest --cov
 	cd mcp-server && pytest
+
+.PHONY: eval
+eval: ## Score the agent on recorded incidents (LLM_PROVIDER=anthropic|bedrock|ollama for a real model)
+	incident-agent-eval --dir evals --repeat $(EVAL_REPEAT) --min-pass-rate $(EVAL_MIN_PASS_RATE) $(addprefix --allow-fail ,$(EVAL_ALLOW_FAIL)) --report evals/last-report.md
+
+.PHONY: eval-snapshot
+eval-snapshot: ## Refresh evals/tool_specs.json after changing an MCP tool
+	$(PYTHON) scripts/snapshot_tool_specs.py
 
 .PHONY: lint
 lint: ## ruff, shellcheck, terraform fmt/validate, compose config

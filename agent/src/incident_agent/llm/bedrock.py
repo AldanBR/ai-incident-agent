@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from .base import LLMResponse, public
+from .base import LLMResponse, Usage, public
 
 _STOP = {"tool_use": "tool_use", "end_turn": "end_turn", "max_tokens": "max_tokens", "guardrail_intervened": "refusal"}
 
@@ -34,4 +34,9 @@ class BedrockProvider:
             inferenceConfig={"maxTokens": self._max_tokens},
         )
         message = response["output"]["message"]
-        return LLMResponse(stop_reason=_STOP.get(response.get("stopReason", ""), "other"), message=message)
+        usage = response.get("usage") or {}
+        return LLMResponse(
+            stop_reason=_STOP.get(response.get("stopReason", ""), "other"),
+            message=message,
+            usage=Usage(int(usage.get("inputTokens", 0)), int(usage.get("outputTokens", 0))),
+        )

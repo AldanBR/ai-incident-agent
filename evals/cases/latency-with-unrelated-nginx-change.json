@@ -1,0 +1,122 @@
+{
+  "id": "latency-with-unrelated-nginx-change",
+  "description": "p95 latency is high because PHP requests are slow, while the pool still has headroom. An Nginx log-format change 20 minutes earlier is unrelated and should not be blamed.",
+  "tags": [
+    "HighLatencyP95",
+    "distractor",
+    "change-correlation"
+  ],
+  "alert": {
+    "status": "firing",
+    "labels": {
+      "alertname": "HighLatencyP95",
+      "severity": "warning",
+      "service": "demo-app"
+    },
+    "annotations": {
+      "summary": "p95 latency above 1s"
+    },
+    "startsAt": "2026-12-03T10:00:00Z",
+    "fingerprint": "c0ffee05"
+  },
+  "recordings": [
+    {
+      "tool": "get_recent_changes",
+      "arguments": {
+        "minutes": 60
+      },
+      "output": {
+        "minutes": 60,
+        "component": null,
+        "count": 2,
+        "changes": [
+          {
+            "time": "2026-12-03T09:40:00+00:00",
+            "type": "config_change",
+            "component": "nginx",
+            "summary": "access log format: added request_id field",
+            "actor": "bob"
+          },
+          {
+            "time": "2026-12-03T09:20:04+00:00",
+            "type": "deploy",
+            "component": "demo-app",
+            "summary": "demo-app stack deployed (docker compose up)",
+            "actor": "make-demo"
+          }
+        ]
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_site_latency",
+      "arguments": {
+        "window_minutes": 5
+      },
+      "output": {
+        "window_minutes": 5,
+        "p50_seconds": 0.21,
+        "p95_seconds": 1.84,
+        "p99_seconds": 2.9,
+        "requests_per_second": 5.8,
+        "requests_per_second_by_status": {
+          "200": 5.8
+        },
+        "error_ratio_5xx": 0.0
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_phpfpm_saturation",
+      "arguments": {},
+      "output": {
+        "pools": {
+          "www": {
+            "active": 3,
+            "idle": 1,
+            "total": 4,
+            "listen_queue": 0,
+            "max_children_reached_total": 0,
+            "exporter_up": 1,
+            "saturation_ratio": 0.75,
+            "saturated": false
+          }
+        }
+      },
+      "is_error": false
+    },
+    {
+      "tool": "get_recent_errors",
+      "arguments": {
+        "source": "php",
+        "minutes": 10,
+        "limit": 10
+      },
+      "output": {
+        "source": "php",
+        "minutes": 10,
+        "count": 4,
+        "lines": [
+          "[03-Dec-2026 09:59:40 UTC] slow request: /slow.php took 2400 ms (simulated downstream call)",
+          "[03-Dec-2026 09:59:41 UTC] slow request: /slow.php took 2400 ms (simulated downstream call)",
+          "[03-Dec-2026 09:59:42 UTC] slow request: /slow.php took 2400 ms (simulated downstream call)",
+          "[03-Dec-2026 09:59:43 UTC] slow request: /slow.php took 2400 ms (simulated downstream call)"
+        ]
+      },
+      "is_error": false
+    }
+  ],
+  "expect": {
+    "runbook": null,
+    "cause_mentions_any": [
+      "slow",
+      "php"
+    ],
+    "cause_must_not_mention": [
+      "request_id",
+      "log format"
+    ],
+    "min_confidence": 0.3,
+    "max_steps": 6
+  }
+}
