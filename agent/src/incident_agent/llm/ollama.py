@@ -71,9 +71,15 @@ class OllamaProvider:
     name = "ollama"
 
     def __init__(
-        self, host: str, model: str, timeout: float = 180.0, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        host: str,
+        model: str,
+        timeout: float = 180.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+        num_ctx: int = 8192,
     ):
         self._host = host
+        self._num_ctx = num_ctx
         self._model = model
         self._timeout = timeout
         self._transport = transport
@@ -86,7 +92,7 @@ class OllamaProvider:
             "messages": to_ollama_messages(system, messages),
             "tools": to_ollama_tools(tool_config),
             "stream": False,
-            "options": {"temperature": 0},
+            "options": {"temperature": 0, "num_ctx": self._num_ctx},
         }
         async with httpx.AsyncClient(base_url=self._host, timeout=self._timeout, transport=self._transport) as client:
             resp = await client.post("/api/chat", json=body)

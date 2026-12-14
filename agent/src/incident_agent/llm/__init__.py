@@ -19,7 +19,7 @@ def build_provider(settings: Settings) -> LLMProvider:
         case "ollama":
             from .ollama import OllamaProvider
 
-            return OllamaProvider(settings.ollama_host, settings.ollama_model)
+            return OllamaProvider(settings.ollama_host, settings.ollama_model, num_ctx=settings.ollama_num_ctx)
         case "scripted":
             from .scripted import ScriptedProvider
 

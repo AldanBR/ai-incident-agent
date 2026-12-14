@@ -144,6 +144,7 @@ async def test_ollama_provider_posts_chat_request():
     provider = OllamaProvider("http://ollama", "qwen", transport=httpx.MockTransport(handler))
     response = await provider.converse(system="s", messages=HISTORY[:1], tool_config=TOOL_CONFIG)
     assert seen["model"] == "qwen" and seen["stream"] is False
+    assert seen["options"]["num_ctx"] == 8192
     assert seen["tools"][0]["function"]["name"] == "get_x"
     assert response.stop_reason == "tool_use"
     assert (response.usage.input_tokens, response.usage.output_tokens) == (50, 7)

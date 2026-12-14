@@ -73,8 +73,11 @@ class Diagnosis(BaseModel):
     severity: Severity
     evidence: list[Evidence] = Field(min_length=1, max_length=8)
     recommended_actions: list[str] = Field(min_length=1, max_length=5)
+    # Required but nullable: models must make an explicit choice. Optional fields with a
+    # default are routinely skipped by smaller models (found by evals with Qwen 2.5 7B).
     suggested_runbook: Runbook | None = Field(
-        default=None, description="Allowlisted runbook that would fix this, or null if none applies"
+        description="Required. The allowlisted runbook that would fix this, or null if none applies. "
+        "Put the runbook name here, not in recommended_actions."
     )
     needs_human: bool = Field(description="True if a human must decide before any remediation")
 

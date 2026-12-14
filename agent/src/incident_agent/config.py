@@ -45,6 +45,8 @@ class Settings:
     aws_region: str = "us-east-1"
     ollama_host: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen2.5:7b-instruct"
+    # Ollama's default context (4096) silently truncates long investigations.
+    ollama_num_ctx: int = 8192
     max_tokens: int = 4096
     http_port: int = 8080
 
@@ -68,6 +70,7 @@ class Settings:
             aws_region=os.getenv("AWS_REGION", cls.aws_region),
             ollama_host=os.getenv("OLLAMA_HOST", cls.ollama_host).rstrip("/"),
             ollama_model=os.getenv("OLLAMA_MODEL", cls.ollama_model),
+            ollama_num_ctx=_int("OLLAMA_NUM_CTX", cls.ollama_num_ctx),
             max_tokens=_int("LLM_MAX_TOKENS", cls.max_tokens),
             http_port=_int("HTTP_PORT", cls.http_port),
         )
